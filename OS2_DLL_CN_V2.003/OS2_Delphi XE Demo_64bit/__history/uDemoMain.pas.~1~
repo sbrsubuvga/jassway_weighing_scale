@@ -1,0 +1,306 @@
+unit uDemoMain;
+
+interface
+
+uses
+  Windows, Messages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
+  Dialogs, ExtCtrls, StdCtrls, ComCtrls, Buttons;
+
+type
+  TfrmDemoMain = class(TForm)
+    lbl1: TLabel;
+    lbl2: TLabel;
+    cbb2: TComboBox;
+    cbb1: TComboBox;
+    btn1: TButton;
+    btn2: TButton;
+    NeoNumLED: TLabel;
+    weightStatus: TPanel;
+    flayPan: TPanel;
+    zeroPan: TPanel;
+    btnClear: TButton;
+    btndeTare: TButton;
+    mmo1: TMemo;
+    lbl3: TLabel;
+    lbl4: TLabel;
+    lbl6: TLabel;
+    lbl5: TLabel;
+    lbl8: TLabel;
+    lbl7: TLabel;
+    stat1: TStatusBar;
+    Button1: TButton;
+    etse1: TEdit;
+    btn6: TButton;
+    cbb5: TComboBox;
+    btn4: TBitBtn;
+    cbxOpBoxCountryCode: TComboBox;
+    BitBtn1: TBitBtn;
+    Edit1: TEdit;
+    Button6: TButton;
+    Button7: TButton;
+    Edit2: TEdit;
+    Label1: TLabel;
+    procedure btn1Click(Sender: TObject);
+    procedure FormCreate(Sender: TObject);
+    procedure btn2Click(Sender: TObject);
+    procedure btndeTareClick(Sender: TObject);
+    procedure btnClearClick(Sender: TObject);
+    procedure Button1Click(Sender: TObject);
+    procedure btn6Click(Sender: TObject);
+    procedure btn4Click(Sender: TObject);
+    procedure BitBtn1Click(Sender: TObject);
+    procedure Button6Click(Sender: TObject);
+    procedure Button7Click(Sender: TObject);
+  private
+    { Private declarations }
+    blnTare:Boolean;   //如果是主动协议读取皮重时则不回调OP信息
+    strTareUnit:string;
+  public
+    { Public declarations }
+  end;
+
+var
+  frmDemoMain: TfrmDemoMain;
+  isCanTare : Boolean;
+//  WeithUnit : array[0..15] of string = ('公克','公斤','公吨','分(香港)','钱(香港)','两(香港)','斤(香港)',
+//                                       '担(香港)','分(台湾)','钱(台湾)','两(台湾)','斤(台湾)','担(台湾)','盎司','磅','千磅');
+
+  WeithUnit : array[0..15] of string = ('g','kg','ton','分(香港)','钱(香港)','两(香港)','斤(香港)',
+                                       '担(香港)','分(台湾)','钱(台湾)','两(台湾)','斤(台湾)','担(台湾)','oz','lb','kps');
+
+
+  procedure __Config(Retrycnt,TimeOut:Integer;Debug:Boolean;
+         ErrorInfo,RecInfo,opboxInfo,leadinfo,IS1Info,PotInfo:Pointer);stdcall;external 'SensorDll.dll';
+  function __Open(CommName:PAnsiChar;BaudRate:Integer):Boolean;stdcall;external 'SensorDll.dll';
+  function __Close:Boolean;stdcall;external 'SensorDll.dll';
+  function __GetWeight():PAnsiChar;stdcall;external 'SensorDll.dll';
+  function __udeWeight():PAnsiChar;stdcall;external 'SensorDll.dll';
+  function __udeTare:Integer; stdcall;external 'SensorDll.dll';
+  function __uCleart:Integer;stdcall;external 'SensorDll.dll';
+  function __Weight(Id:PAnsiChar):LongBool;stdcall;external 'SensorDll.dll';
+  function __Frequency(Value:Word;Id:PAnsiChar):Boolean;stdcall;external 'SensorDll.dll';
+  function __SetUnitValue(Value:Word;Id:PAnsiChar):Boolean;stdcall;external 'SensorDll.dll';
+  function __ChangeProtocol(Value:Word):LongBool;stdcall; external 'SensorDll.dll';
+  function __ReadTare(Id:PAnsiChar;var sTare:PAnsiChar):LongBool;stdcall;external 'SensorDll.dll';
+  function __Taref(Value:Word;Id:PAnsiChar):Boolean;stdcall;external 'SensorDll.dll';
+
+
+implementation
+
+{$R *.dfm}
+
+procedure DisplayIS1Info(status,sign,Weight,fUnit:PAnsiChar;flag:Integer);stdcall;
+var
+  fstatus,fweight,oweight : string;
+begin
+  //
+  fstatus := PAnsiChar(status);
+  if fstatus = 'F' then frmDemoMain.weightStatus.Caption := 'Weight overflow or Boot without zeroing';
+  if fstatus = 'S' then frmDemoMain.weightStatus.Caption := 'Stable';
+  if fstatus = 'U' then frmDemoMain.weightStatus.Caption := 'Unstable';
+
+  oweight := PAnsiChar(Weight);
+  fweight := PAnsiChar(sign);
+  fweight := fweight + PAnsiChar(Weight);
+  fweight := fweight + PAnsiChar(fUnit);
+  frmDemoMain.strTareUnit:=PAnsiChar(fUnit);
+
+  frmDemoMain.NeoNumLED.Caption := Trim(fweight);
+
+  if fstatus = 'F' then
+    frmDemoMain.NeoNumLED.Caption := '----------';
+
+  if flag and $10 = $10 then frmDemoMain.zeroPan.Color := clGreen
+  else frmDemoMain.zeroPan.Color := clBtnFace;
+
+  if flag and $20 = $20 then
+  begin
+    frmDemoMain.flayPan.Color := clGreen;
+    if (fstatus = 'U') and (StrToFloat(oweight)>0) then
+      isCanTare := False
+    else isCanTare := True;
+  end
+  else frmDemoMain.flayPan.Color := clBtnFace;
+end;
+
+procedure DisplayWeightEvent(NetWeight,Tare,Grossweight:Double;
+                               Mode,DecimalDigit,UnitChar:Integer;
+                             OldAd,FilterAd,ZeroAd,WeightAd,flag:Integer);stdcall;
+var
+  sfor,
+  s:string;
+  flagMode : Integer;
+begin
+  if frmDemoMain.blnTare then Exit;
+  flagMode := 0;
+  //
+  s := WeithUnit[UnitChar];
+  sfor := '%0.'+IntToStr(DecimalDigit)+'f'+s;
+  frmDemoMain.lbl6.Caption := 'Tare:';
+
+//   Bit0: 0表示重量不稳定            1表示重量稳定
+//   Bit1: 0表示重量没有溢出          1表示重量溢出
+//   Bit2: 0表示有开机归零            1表示没有开机归零
+//   Bit3: 0当前重量大于最小称量范围  1当前重量小于最小称量范围
+//   Bit4: 1当前OP盒被软解锁         0当前OP盒没有软解锁
+//   Bit5: 1当前OP盒硬件解锁         0当前OP盒硬件没解锁
+//   Bit6: 1结果的最低位永远为零		  0结果的最低位可能非零
+  if flag and $1 <> $1 then
+    frmDemoMain.stat1.Panels[0].Text := 'Unstable'
+  else frmDemoMain.stat1.Panels[0].Text := 'Stable';
+
+  if flag and $2 = $2 then
+  begin
+    flagMode := $FF;  
+    frmDemoMain.stat1.Panels[1].Text := 'Weight overflow'
+  end
+  else frmDemoMain.stat1.Panels[1].Text := 'Weight without overflow';
+
+  if flag and $4 = $4 then
+    frmDemoMain.stat1.Panels[2].Text := 'Boot without zeroing'
+  else frmDemoMain.stat1.Panels[2].Text := 'Boot with zeroing';
+
+  if flag and $8 = $8 then
+    frmDemoMain.stat1.Panels[3].Text := 'The current weight is less than the minimum weighing range'
+  else frmDemoMain.stat1.Panels[3].Text := 'The current weight is greater than the minimum weighing range';
+
+  if flag and $10 = $10 then
+    frmDemoMain.stat1.Panels[4].Text := 'The OP box software is unlocked'
+  else frmDemoMain.stat1.Panels[4].Text := 'The OP box software is not unlocked';
+
+  if flag and $20 = $20 then
+    frmDemoMain.stat1.Panels[5].Text := 'The OP box hardware is unlocked'
+  else frmDemoMain.stat1.Panels[5].Text := 'The OP box hardware is not unlocked';
+
+  if flag and $40 = $40 then
+    frmDemoMain.stat1.Panels[6].Text := 'The lowest bit of the result is always zero'
+  else frmDemoMain.stat1.Panels[6].Text := 'The lowest bit of the result may be non-zero';
+
+  case Mode of
+    0:
+     begin
+        frmDemoMain.lbl3.Caption := Format(sfor,[NetWeight]);
+        frmDemoMain.lbl5.Caption := Format(sfor,[0.00]);
+        frmDemoMain.lbl7.Caption := Format(sfor,[0.00]);
+     end;
+    1,
+    2:
+     begin
+        frmDemoMain.lbl3.Caption := Format(sfor,[NetWeight]);
+        frmDemoMain.lbl5.Caption := Format(sfor,[Tare]);
+        frmDemoMain.lbl7.Caption := Format(sfor,[Grossweight]);
+        if Mode=2 then frmDemoMain.lbl6.Caption := 'Beforehand  Tare:';
+     end;
+    $7F:
+     begin
+        s := format('Original AD:%d,'+'Smoothing AD:%d,'+'Zero AD:%d,'+'Weight AD:%d',[OldAd,FilterAd,ZeroAd,WeightAd]);
+        frmDemoMain.mmo1.Lines.Add(s);
+     end;
+  end;
+
+  if flagMode = $FF then
+  begin
+    frmDemoMain.lbl3.Caption := '----';
+    frmDemoMain.lbl5.Caption := '----';
+    frmDemoMain.lbl7.Caption := '----';
+  end;
+
+end;
+
+
+procedure TfrmDemoMain.btn1Click(Sender: TObject);
+begin
+  if __Open(PAnsiChar(AnsiString(cbb1.Text)),StrToInt(cbb2.Text)) then
+    mmo1.Lines.Add('Port open successfully')
+  else
+    mmo1.Lines.Add('Failed to open port');
+end;
+
+procedure TfrmDemoMain.FormCreate(Sender: TObject);
+begin
+  blnTare:=False;
+//  ECRIDCaption:='123456';
+  __Config(5,2000,True,nil,@DisplayWeightEvent,
+              nil,nil,@DisplayIS1Info,nil);
+end;
+
+procedure TfrmDemoMain.btn2Click(Sender: TObject);
+begin
+  if __Close then
+    mmo1.Lines.Add('Close port successfully')
+  else
+    mmo1.Lines.Add('Failed to close port');
+end;
+
+procedure TfrmDemoMain.btndeTareClick(Sender: TObject);
+begin
+//  if isCanTare then
+  __udeTare;
+end;
+
+procedure TfrmDemoMain.btnClearClick(Sender: TObject);
+begin
+  __uCleart;
+end;
+
+procedure TfrmDemoMain.Button1Click(Sender: TObject);
+begin
+  ShowMessage(__udeWeight());
+end;
+
+procedure TfrmDemoMain.btn6Click(Sender: TObject);
+begin
+  if __Frequency(Word(StrToInt(etse1.Text)),PAnsiChar('1234')) then
+     mmo1.Lines.Add('set measuring result sending  frequency successfully')
+  else
+     mmo1.Lines.Add('Failed to set measuring result sending  frequency');
+end;
+
+procedure TfrmDemoMain.btn4Click(Sender: TObject);
+var
+  d:Word;
+begin
+  d:=Word(cbb5.ItemIndex);
+  if __SetUnitValue(d,PAnsiChar('1234')) then
+     mmo1.Lines.Add('set measure unit successfully')
+  else
+     mmo1.Lines.Add('Failed to set measure unit');
+end;
+
+procedure TfrmDemoMain.BitBtn1Click(Sender: TObject);
+begin
+  blnTare:=False;
+  if __ChangeProtocol(cbxOpBoxCountryCode.ItemIndex + 1) then
+     mmo1.Lines.Add('Set protocol successfu;lly')
+  else
+     mmo1.Lines.Add('Failed to set protocol');
+
+end;
+
+procedure TfrmDemoMain.Button6Click(Sender: TObject);
+var
+  s:PAnsiChar;
+begin
+  blnTare:=True;
+  GetMem(s,200);
+  if __ReadTare(PAnsiChar('1234'),s) then
+  begin
+    if PAnsiChar(s)<>'' then
+      Edit1.Text:=s+strTareUnit;
+    if s<>nil then
+     s:=nil;
+  end;
+end;
+
+procedure TfrmDemoMain.Button7Click(Sender: TObject);
+var
+  d:Word;
+begin
+  d:=Word(StrToInt(Edit2.Text));
+  if __Taref(d,PAnsiChar('1234')) then
+     mmo1.Lines.Add('Set beforehand  tare successfully')
+  else
+     mmo1.Lines.Add('Failed to set beforehand  tare');
+end;
+
+end.
